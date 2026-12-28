@@ -1,0 +1,102 @@
+# Reusable workflow: deploys one component of NovaPulse to the staging server
+# (NOVA-44). Called by the "Image" workflow of NovaPulse-api and NovaPulse-app
+# once the image is published.
+#
+# Access to the server has two independent barriers:
+# - Network: SSH is closed on the Internet. The runner joins the private
+#   Tailscale network for the duration of the job, without any stored key:
+#   GitHub signs an identity token and Tailscale only accepts the one of this
+#   file on the protected "main" branch (claim job_workflow_ref).
+# - SSH: on the server, the key can only run deploy.sh (forced command), which
+#   validates its arguments and rolls back if the new version is not healthy.
+#
+# This repository is public: no host name, address or path of the server here.
+name: Deploy (reusable)
+
+on:
+  workflow_call:
+    inputs:
+      component:
+        description: Component to deploy, "api" or "app".
+        type: string
+        required: true
+      tag:
+        description: Immutable image tag, "sha-" followed by 12 characters.
+        type: string
+        required: true
+    secrets:
+      TS_OAUTH_CLIENT_ID:
+        description: Client ID of the Tailscale federated identity.
+        required: true
+      TS_AUDIENCE:
+        description: Audience of the Tailscale federated identity.
+        required: true
+      DEPLOY_HOST:
+        description: Tailscale address of the server.
+        required: true
+      DEPLOY_HOST_KEY:
+        description: Public host key of the server ("ssh-ed25519 AAAA…").
+        required: true
+      DEPLOY_SSH_KEY:
+        description: Private key restricted to deploy.sh on the server.
+        required: true
+
+permissions: {}
+
+jobs:
+  deploy:
+    name: Deploy ${{ inputs.component }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      id-token: write # Tailscale identity token
+      packages: read # the server pulls the private image with this job's token
+    steps:
+      # Third-party action with access to the private network: pinned by commit.
+      - name: Join the private network
+        uses: tailscale/github-action@064b10558093f38325e838ddea35486bdc6b1d5c # v4.4.0
+        with:
+          oauth-client-id: ${{ secrets.TS_OAUTH_CLIENT_ID }}
+          audience: ${{ secrets.TS_AUDIENCE }}
+          tags: tag:ci
+          ping: ${{ secrets.DEPLOY_HOST }}
+
+      # Values go through env and are never interpolated into the script.
+      - name: Deploy
+        env:
+          COMPONENT: ${{ inputs.component }}
+          TAG: ${{ inputs.tag }}
+          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+          DEPLOY_HOST_KEY: ${{ secrets.DEPLOY_HOST_KEY }}
+          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          REGISTRY_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+
+          # 1. Arguments (checked again by the server)
+          if [[ ! "$COMPONENT" =~ ^(api|app)$ || ! "$TAG" =~ ^sha-[0-9a-f]{12}$ ]]; then
+            echo "::error::Invalid component '${COMPONENT}' or tag '${TAG}'."
+            exit 1
+          fi
+
+          # 2. SSH files, readable by this job only
+          umask 077
+          dir="$(mktemp -d)"
+          trap 'rm -rf "$dir"' EXIT
+          printf '%s\n' "$DEPLOY_SSH_KEY" > "$dir/key"
+          printf 'staging %s\n' "$DEPLOY_HOST_KEY" > "$dir/known_hosts"
+
+          # 3. Deployment. The registry token is sent on stdin, never as an
+          #    argument, and expires with this job.
+          printf '%s\n' "$REGISTRY_TOKEN" | ssh -T \
+            -i "$dir/key" \
+            -o IdentitiesOnly=yes \
+            -o BatchMode=yes \
+            -o StrictHostKeyChecking=yes \
+            -o HostKeyAlias=staging \
+            -o UserKnownHostsFile="$dir/known_hosts" \
+            -o ConnectTimeout=20 \
+            -o ServerAliveInterval=30 \
+            "deploy@${DEPLOY_HOST}" "$COMPONENT $TAG" | tee "$dir/output"
+
+          tail -n 1 "$dir/output" >> "$GITHUB_STEP_SUMMARY"
