@@ -9,6 +9,7 @@ métier ni secret.
 | `.github/ISSUE_TEMPLATE/` | Formulaires d'issue (anomalie, tâche) proposés dans tous les dépôts qui n'ont pas les leurs |
 | `.github/pull_request_template.md` | Modèle de PR par défaut |
 | `.github/workflows/jira-sync.yml` | Workflow réutilisable : fait avancer le ticket Jira selon la branche et la PR |
+| `.github/workflows/deploy.yml` | Workflow réutilisable : déploie l'API ou l'application en préproduction |
 | `.github/workflows/pr-lint.yml` | Workflow réutilisable : vérifie le titre de PR et le nom de branche |
 | `CONTRIBUTING.md`, `SECURITY.md` | Règles de contribution et de signalement, affichées dans chaque dépôt |
 | `profile/README.md` | Page de présentation de l'organisation |

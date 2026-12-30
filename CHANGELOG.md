@@ -6,6 +6,18 @@ Format : [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), versions
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-28
+
+### Added
+
+- Workflow réutilisable `deploy` : déploiement d'un composant en préproduction
+  par Tailscale puis SSH, sans clé Tailscale enregistrée (NOVA-44).
+
+### Security
+
+- Branches `main` et `dev` protégées par une règle GitHub : PR obligatoire,
+  push forcé et suppression interdits (NOVA-44).
+
 ## [0.2.0] - 2026-11-12
 
 ### Changed
